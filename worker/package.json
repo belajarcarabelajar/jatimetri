@@ -4,7 +4,7 @@
   "private": true,
   "dependencies": {
     "drizzle-orm": "^0.45.4",
-    "hono": "^4.13.22"
+    "hono": "^4.13.23"
   },
   "devDependencies": {
     "drizzle-kit": "^0.31.11"
