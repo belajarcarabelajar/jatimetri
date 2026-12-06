@@ -413,6 +413,16 @@ describe('audit-1109 Worker API limits', () => {
     expect((await t.s.req('/api/me', { headers: { cookie: t.cookie } })).status).toBe(401);
     for (const table of ['assessments', 'users', 'sessions']) expect([table, t.count(table)]).toEqual([table, 0]);
   });
+
+  test('account delete follows the R2 list cursor past 1000 legacy objects and spares other users', async () => {
+    const t = await session();
+    // Legacy orphans without D1 rows, so only the prefix listing can find them.
+    for (let i = 0; i < 1001; i++) t.s.R2.objects.set(`${EMAIL}/legacy-${i}.pdf`, new ArrayBuffer(1));
+    t.s.R2.objects.set('lain@contoh.id/x.pdf', new ArrayBuffer(1));
+    const del = await t.s.req('/api/account', { method: 'DELETE', headers: t.h });
+    expect(del.status).toBe(200);
+    expect([...t.s.R2.objects.keys()]).toEqual(['lain@contoh.id/x.pdf']);
+  });
 });
 
 // R2 keys must not contain the account email (CWE-200: the bucket would leak emails if ever served
