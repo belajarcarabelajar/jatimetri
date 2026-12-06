@@ -21,7 +21,7 @@ session cookie. The SPA never sees a token or key. (Clerk was used until 2026-11
  │  GET /api/me  │  cookie             │ /masuk-bcb?t&next&s:      │  303 /masuk-bcb?t=<token>&s    │ token issuer │
  │  /api/*       │ ──────────────────▶ │  state, HMAC, aud, age,   │                                └──────────────┘
  └───────────────┘                     │  burn nonce → session     │──▶ D1: users, assessments, sessions, sso_nonce
-                                       │ /api/* (session cookie)   │──▶ R2: <email>/<assessmentId>.pdf
+                                       │ /api/* (session cookie)   │──▶ R2: reports/<assessmentId>.pdf
                                        └───────────────────────────┘
 ```
 
@@ -115,9 +115,9 @@ PDF are Indonesian.
 | `POST /api/logout` | Delete session, clear cookie (204) |
 | `POST /api/save-attempt` | Upsert user row, insert an assessment, returns `assessmentId` |
 | `GET /api/reports` | The user's assessments, newest first |
-| `DELETE /api/assessments/:id` | Delete one owned assessment and its PDF |
-| `POST /api/upload-pdf` | Store a PDF for an owned assessment at `R2://<email>/<assessmentId>.pdf` |
-| `DELETE /api/account` | Delete all Jatimetri data (PDFs, assessments, user row, sessions) and sign out; the BCB account is untouched |
+| `DELETE /api/assessments/:id` | Delete one owned assessment and its PDF (R2 first, both key layouts, then the row) |
+| `POST /api/upload-pdf` | Store a PDF for an owned assessment at `R2://reports/<assessmentId>.pdf` and remove a legacy `<email>/<assessmentId>.pdf` copy |
+| `DELETE /api/account` | Delete all Jatimetri data (PDFs in both key layouts, assessments, user row, sessions) and sign out; the BCB account is untouched |
 
 ### Data model (D1, `worker/src/db/schema.ts`, migrations in `worker/drizzle/`)
 
@@ -132,6 +132,16 @@ to a new one (export kept in `~/backups/jatimetri-rename-20261111/`) and the old
   (`0001_bcb_sso.sql`, idempotent, applied with `wrangler d1 execute`)
 
 Raw answers are sent by the client but **not** stored.
+
+### Report PDFs (R2 `jatimetri-reports`)
+
+Since 2026-12-06 a PDF is stored at `reports/<assessmentId>.pdf`. The assessment id is a random UUID
+made by the Worker, and ownership is checked in D1, so no key carries an email (a bucket served publicly
+would otherwise list account emails, CWE-200). PDFs written before that sit at the legacy
+`<email>/<assessmentId>.pdf`. Nothing new is written there, but every delete path still removes it:
+single delete removes both keys, account delete removes the new keys of the user's assessments and
+sweeps the `<email>/` prefix, and a re-upload removes the legacy copy. Rolling back to a Worker from
+before this change would leave `reports/*` PDFs out of account deletes.
 
 ### Clerk-era data (purged 2026-11-11)
 

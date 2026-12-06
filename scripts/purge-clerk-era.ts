@@ -21,7 +21,7 @@ const ASSESSMENTS_WHERE = "user_id NOT LIKE '%@%'";
 export const CLERK_ERA = {
   users: USERS_WHERE,
   assessments: ASSESSMENTS_WHERE,
-  // Same key layout the worker writes in /api/upload-pdf, before and after the Clerk removal.
+  // The layout /api/upload-pdf wrote until 2026-12-06 (now reports/<assessmentId>.pdf); Clerk-era PDFs are all in it.
   r2Keys: `SELECT user_id || '/' || id || '.pdf' AS key FROM assessments WHERE ${ASSESSMENTS_WHERE}`,
   // assessments first: assessments.user_id references users.id
   deletes: [`DELETE FROM assessments WHERE ${ASSESSMENTS_WHERE};`, `DELETE FROM users WHERE ${USERS_WHERE};`],

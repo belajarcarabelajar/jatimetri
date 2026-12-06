@@ -157,7 +157,7 @@ bun scripts/purge-clerk-era.ts --backup-file "$HOME/backups/jatimetri/jatimetri-
 bun scripts/purge-clerk-era.ts --apply --backup-file "$HOME/backups/jatimetri/jatimetri-db-YYYYMMDD.sql"
 ```
 `--apply` refuses to run without an existing, non-empty backup file. R2 keys are derived from the assessment rows in
-the backup (`<user_id>/<assessment id>.pdf`, the layout the Worker has always written), because wrangler cannot list
+the backup (`<user_id>/<assessment id>.pdf`, the layout the Worker wrote until 2026-12-06), because wrangler cannot list
 a bucket: a Clerk-era PDF whose row was already deleted is not found. Keep the backup outside the repository (create the folder first); it holds user data.
 The backup is a full SQL export (schema and rows): restoring deleted rows means replaying only their `INSERT`
 statements from it. Deleted R2 PDFs cannot be restored.
