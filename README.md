@@ -161,3 +161,21 @@ the backup (`<user_id>/<assessment id>.pdf`, the layout the Worker wrote until 2
 a bucket: a Clerk-era PDF whose row was already deleted is not found. Keep the backup outside the repository (create the folder first); it holds user data.
 The backup is a full SQL export (schema and rows): restoring deleted rows means replaying only their `INSERT`
 statements from it. Deleted R2 PDFs cannot be restored.
+
+### Moving legacy R2 keys
+Until 2026-12-06 the Worker stored report PDFs at `<user_id>/<assessment id>.pdf`. Since the BCB login,
+`user_id` is the account email, so those keys contain an email. It now writes `reports/<assessment id>.pdf`.
+`scripts/migrate-r2-keys.ts` moves the BCB-era objects (rows whose `user_id` contains `@`; Clerk-era rows are left to
+the purge above) to the new key in `jatimetri-reports`, in three separate runs (from the root, after `wrangler login`):
+```bash
+# 1. Export the production D1 to a new file (refuses to overwrite)
+bun scripts/migrate-r2-keys.ts --apply-backup --backup-file "$HOME/backups/jatimetri/jatimetri-db-YYYYMMDD.sql"
+# 2. Dry run (default): every planned move <old key> -> reports/<id>.pdf, read from the backup; no command is run
+bun scripts/migrate-r2-keys.ts --backup-file "$HOME/backups/jatimetri/jatimetri-db-YYYYMMDD.sql"
+# 3. Move: per key get, put to the new key, then delete the old key (all with --remote)
+bun scripts/migrate-r2-keys.ts --apply --backup-file "$HOME/backups/jatimetri/jatimetri-db-YYYYMMDD.sql"
+```
+`--apply` refuses to run without an existing, non-empty backup file. A key whose `get` fails (no PDF, or unreadable), or
+that leaves a file not starting with `%PDF-`, is skipped and listed without any write; a failed `put` or `delete` stops the run with the old object kept, and a rerun is safe because `put`
+overwrites. The run ends with `moved N, skipped M`. Each PDF passes through a private temporary folder that is removed
+afterwards. As with the purge, keys come from the assessment rows in the backup: a PDF whose row is gone is not found.
