@@ -397,14 +397,19 @@ describe('audit-1109 Worker API limits', () => {
     const t = await session();
     await t.post(JSON.stringify(valid));
     const list = t.s.R2.list.bind(t.s.R2);
-    let sessionsAtFirstList: number | null = null;
+    const remove = t.s.R2.delete.bind(t.s.R2);
+    let sessionsAtFirstR2Call: number | null = null;
     t.s.R2.list = async (o) => {
-      sessionsAtFirstList ??= t.count('sessions');
+      sessionsAtFirstR2Call ??= t.count('sessions');
       return list(o);
+    };
+    t.s.R2.delete = async (keys) => {
+      sessionsAtFirstR2Call ??= t.count('sessions');
+      return remove(keys);
     };
     const del = await t.s.req('/api/account', { method: 'DELETE', headers: t.h });
     expect(del.status).toBe(200);
-    expect(sessionsAtFirstList).toBe(0);
+    expect(sessionsAtFirstR2Call).toBe(0);
     expect((await t.s.req('/api/me', { headers: { cookie: t.cookie } })).status).toBe(401);
     for (const table of ['assessments', 'users', 'sessions']) expect([table, t.count(table)]).toEqual([table, 0]);
   });
