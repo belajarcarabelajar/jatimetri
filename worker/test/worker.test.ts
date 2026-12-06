@@ -200,14 +200,15 @@ describe('API with session', () => {
     expect((await upload(b.assessmentId)).status).toBe(200);
     expect((await upload('00000000-0000-4000-8000-000000000000')).status).toBe(404);
     expect((await upload('../x')).status).toBe(400);
-    expect([...s.R2.objects.keys()].sort()).toEqual([`${EMAIL}/${a.assessmentId}.pdf`, `${EMAIL}/${b.assessmentId}.pdf`].sort());
+    expect([...s.R2.objects.keys()].sort()).toEqual([`reports/${a.assessmentId}.pdf`, `reports/${b.assessmentId}.pdf`].sort());
 
     expect((await s.req(`/api/assessments/${a.assessmentId}`, { method: 'DELETE', headers: h })).status).toBe(200);
-    expect(s.R2.objects.has(`${EMAIL}/${a.assessmentId}.pdf`)).toBe(false);
+    expect(s.R2.objects.has(`reports/${a.assessmentId}.pdf`)).toBe(false);
+    expect(s.R2.objects.has(`reports/${b.assessmentId}.pdf`)).toBe(true);
 
     const del = await s.req('/api/account', { method: 'DELETE', headers: h });
     expect(del.status).toBe(200);
-    expect(await del.json()).toEqual({ success: true, pdfsDeleted: 1 });
+    expect(await del.json()).toEqual({ success: true });
     expect(cookieValue(del, SESSION_COOKIE)).toBe('');
     expect(s.R2.objects.size).toBe(0);
     expect(s.DB.raw.prepare('SELECT COUNT(*) AS n FROM assessments').get()).toEqual({ n: 0 });
@@ -406,5 +407,101 @@ describe('audit-1109 Worker API limits', () => {
     expect(sessionsAtFirstList).toBe(0);
     expect((await t.s.req('/api/me', { headers: { cookie: t.cookie } })).status).toBe(401);
     for (const table of ['assessments', 'users', 'sessions']) expect([table, t.count(table)]).toEqual([table, 0]);
+  });
+});
+
+// R2 keys must not contain the account email (CWE-200: the bucket would leak emails if ever served
+// publicly). New objects live at reports/<assessmentId>.pdf; objects written before 2026-12-06 sit at
+// <email>/<assessmentId>.pdf and must still be found by every delete path.
+describe('R2 report keys without the email', () => {
+  const OTHER = 'lain@contoh.id';
+  const pdf = () => new Uint8Array([37, 80, 68, 70, 45]).buffer;
+
+  async function session() {
+    const s = setup();
+    const cookie = await signedIn(s);
+    const h = { cookie, origin: ORIGIN };
+    const save = async () => ((await (await s.req('/api/save-attempt', {
+      method: 'POST', headers: { ...h, 'content-type': 'application/json' },
+      body: JSON.stringify({ stage: 'adult', dominancePattern: 'Creative Maker', radarData: [], tendencies: [] }),
+    })).json()) as { assessmentId: string }).assessmentId;
+    const upload = (id: string) => {
+      const fd = new FormData();
+      fd.append('file', new File([pdf()], 'report.pdf'));
+      fd.append('assessmentId', id);
+      return s.req('/api/upload-pdf', { method: 'POST', headers: h, body: fd });
+    };
+    const keys = () => [...s.R2.objects.keys()].sort();
+    return { s, h, save, upload, keys };
+  }
+
+  test('upload stores the PDF under reports/<assessmentId>.pdf, with no email in any key', async () => {
+    const t = await session();
+    const id = await t.save();
+    expect((await t.upload(id)).status).toBe(200);
+    expect(t.keys()).toEqual([`reports/${id}.pdf`]);
+    for (const key of t.keys()) {
+      expect(key).not.toContain(EMAIL);
+      expect(key).not.toContain('@');
+    }
+  });
+
+  test('re-uploading an assessment that has a legacy email-keyed PDF removes the legacy copy', async () => {
+    const t = await session();
+    const id = await t.save();
+    t.s.R2.objects.set(`${EMAIL}/${id}.pdf`, pdf());
+    expect((await t.upload(id)).status).toBe(200);
+    expect(t.keys()).toEqual([`reports/${id}.pdf`]);
+  });
+
+  test('deleting one assessment removes both its new-layout and its legacy PDF', async () => {
+    const t = await session();
+    const a = await t.save();
+    const b = await t.save();
+    expect((await t.upload(a)).status).toBe(200);
+    t.s.R2.objects.set(`${EMAIL}/${a}.pdf`, pdf());
+    t.s.R2.objects.set(`${EMAIL}/${b}.pdf`, pdf());
+    expect((await t.s.req(`/api/assessments/${a}`, { method: 'DELETE', headers: t.h })).status).toBe(200);
+    expect(t.keys()).toEqual([`${EMAIL}/${b}.pdf`]);
+  });
+
+  test('when the R2 delete fails, the assessment row stays so the delete can be retried', async () => {
+    const t = await session();
+    const a = await t.save();
+    expect((await t.upload(a)).status).toBe(200);
+    t.s.R2.delete = async () => { throw new Error('R2 unavailable'); };
+    expect((await t.s.req(`/api/assessments/${a}`, { method: 'DELETE', headers: t.h })).status).toBe(500);
+    expect(t.s.DB.raw.prepare('SELECT id FROM assessments').all()).toEqual([{ id: a }]);
+  });
+
+  test('account delete removes new-layout PDFs, legacy PDFs and legacy orphans, and nobody else\'s', async () => {
+    const t = await session();
+    const a = await t.save();
+    const b = await t.save();
+    expect((await t.upload(a)).status).toBe(200);
+    t.s.R2.objects.set(`${EMAIL}/${b}.pdf`, pdf());
+    t.s.R2.objects.set(`${EMAIL}/99999999-9999-4999-8999-999999999999.pdf`, pdf()); // legacy orphan, no row
+    // Another user's objects, both layouts.
+    t.s.DB.raw.prepare('INSERT INTO users (id) VALUES (?)').run(OTHER);
+    t.s.DB.raw.prepare("INSERT INTO assessments (id, user_id, stage) VALUES ('11111111-1111-4111-8111-111111111111', ?, 'adult')").run(OTHER);
+    t.s.R2.objects.set('reports/11111111-1111-4111-8111-111111111111.pdf', pdf());
+    t.s.R2.objects.set(`${OTHER}/22222222-2222-4222-8222-222222222222.pdf`, pdf());
+
+    const del = await t.s.req('/api/account', { method: 'DELETE', headers: t.h });
+    expect(del.status).toBe(200);
+    expect(t.keys()).toEqual([`${OTHER}/22222222-2222-4222-8222-222222222222.pdf`, 'reports/11111111-1111-4111-8111-111111111111.pdf']);
+  });
+
+  test('account delete removes the PDFs of more than 1000 assessments', async () => {
+    const t = await session();
+    const insert = t.s.DB.raw.prepare('INSERT INTO assessments (id, user_id, stage, created_at) VALUES (?, ?, ?, ?)');
+    for (let i = 0; i < 1001; i++) {
+      const id = `seed-${i}`;
+      insert.run(id, EMAIL, 'adult', 1000 + i);
+      t.s.R2.objects.set(`reports/${id}.pdf`, pdf());
+    }
+    const del = await t.s.req('/api/account', { method: 'DELETE', headers: t.h });
+    expect(del.status).toBe(200);
+    expect(t.s.R2.objects.size).toBe(0);
   });
 });

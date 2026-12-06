@@ -34,6 +34,11 @@ export function createTestR2() {
     async list(o: { prefix?: string } = {}) {
       return { objects: [...objects.keys()].filter((k) => k.startsWith(o.prefix ?? '')).map((key) => ({ key })), truncated: false };
     },
-    async delete(keys: string | string[]) { for (const k of [keys].flat()) objects.delete(k); },
+    // R2 deletes at most 1000 keys per call.
+    async delete(keys: string | string[]) {
+      const list = [keys].flat();
+      if (list.length > 1000) throw new Error('R2 delete accepts at most 1000 keys');
+      for (const k of list) objects.delete(k);
+    },
   };
 }
