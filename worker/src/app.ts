@@ -382,8 +382,14 @@ export function createApp(deps: { now?: () => Date; random?: (n: number) => Uint
     await c.env.REPORTS_BUCKET.put(reportKey(assessmentId), bytes, {
       httpMetadata: { contentType: 'application/pdf' },
     });
-    // A re-upload replaces an older copy stored under the email-prefixed layout.
-    await c.env.REPORTS_BUCKET.delete(legacyReportKey(userId, assessmentId));
+    // A re-upload replaces an older copy stored under the email-prefixed layout. The new PDF is already
+    // stored, so a failed cleanup must not fail the upload; the delete paths still find the legacy key.
+    try {
+      await c.env.REPORTS_BUCKET.delete(legacyReportKey(userId, assessmentId));
+    } catch (err) {
+      // Only the error name: the message or key can contain the email.
+      console.error('Error removing legacy report copy:', err instanceof Error ? err.name : typeof err);
+    }
     return c.json({ success: true });
   });
 
