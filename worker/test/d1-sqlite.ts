@@ -31,8 +31,15 @@ export function createTestR2() {
   return {
     objects,
     async put(key: string, value: ArrayBuffer) { objects.set(key, value); },
-    async list(o: { prefix?: string } = {}) {
-      return { objects: [...objects.keys()].filter((k) => k.startsWith(o.prefix ?? '')).map((key) => ({ key })), truncated: false };
+    // Like R2: keys in lexicographic order, at most `limit` (default and max 1000) per page, and an
+    // opaque cursor while more keys remain. The cursor is the last key returned, not an index, so keys
+    // deleted between pages do not shift the next page, as with a real R2 cursor.
+    async list(o: { prefix?: string; cursor?: string; limit?: number } = {}) {
+      const after = o.cursor;
+      const keys = [...objects.keys()].filter((k) => k.startsWith(o.prefix ?? '') && (after === undefined || k > after)).sort();
+      const page = keys.slice(0, Math.min(o.limit ?? 1000, 1000));
+      const truncated = page.length < keys.length;
+      return { objects: page.map((key) => ({ key })), truncated, ...(truncated ? { cursor: page[page.length - 1] } : {}) };
     },
     // R2 deletes at most 1000 keys per call.
     async delete(keys: string | string[]) {
