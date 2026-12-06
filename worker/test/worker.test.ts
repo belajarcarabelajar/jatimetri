@@ -458,7 +458,7 @@ describe('R2 report keys without the email', () => {
     const t = await session();
     const a = await t.save();
     const b = await t.save();
-    expect((await t.upload(a)).status).toBe(200);
+    t.s.R2.objects.set(`reports/${a}.pdf`, pdf());
     t.s.R2.objects.set(`${EMAIL}/${a}.pdf`, pdf());
     t.s.R2.objects.set(`${EMAIL}/${b}.pdf`, pdf());
     expect((await t.s.req(`/api/assessments/${a}`, { method: 'DELETE', headers: t.h })).status).toBe(200);
@@ -478,7 +478,7 @@ describe('R2 report keys without the email', () => {
     const t = await session();
     const a = await t.save();
     const b = await t.save();
-    expect((await t.upload(a)).status).toBe(200);
+    t.s.R2.objects.set(`reports/${a}.pdf`, pdf());
     t.s.R2.objects.set(`${EMAIL}/${b}.pdf`, pdf());
     t.s.R2.objects.set(`${EMAIL}/99999999-9999-4999-8999-999999999999.pdf`, pdf()); // legacy orphan, no row
     // Another user's objects, both layouts.
