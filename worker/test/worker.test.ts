@@ -519,4 +519,22 @@ describe('R2 report keys without the email', () => {
     expect(del.status).toBe(200);
     expect(t.s.R2.objects.size).toBe(0);
   });
+
+  test('upload answers 200 and keeps the new PDF when removing the legacy copy fails', async () => {
+    const t = await session();
+    const id = await t.save();
+    t.s.R2.delete = async () => { throw new Error('R2 unavailable'); };
+    const res = await t.upload(id);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ success: true });
+    expect(t.s.R2.objects.has(`reports/${id}.pdf`)).toBe(true);
+  });
+
+  test('upload answers 500 when storing the PDF fails', async () => {
+    const t = await session();
+    const id = await t.save();
+    t.s.R2.put = async () => { throw new Error('R2 unavailable'); };
+    expect((await t.upload(id)).status).toBe(500);
+    expect(t.keys()).toEqual([]);
+  });
 });
