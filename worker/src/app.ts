@@ -140,20 +140,33 @@ function isAllowedOrigin(c: Context<AppEnv>, origin: string): boolean {
   return origin === new URL(c.req.url).origin || allowedOrigins(c).includes(origin);
 }
 
+// R2 key of a report PDF. The assessment id is a random UUID made by the server and ownership is checked
+// in D1, so the key carries no account data: the bucket would not leak emails if it were ever served publicly.
+const reportKey = (assessmentId: string) => `reports/${assessmentId}.pdf`;
+
+// Layout written before 2026-12-06 (normalised email as prefix). Nothing new is written here; every delete
+// path still removes it so older PDFs are never orphaned. Emails always contain '@', so this prefix never
+// overlaps `reports/`.
+const legacyReportKey = (userId: string, assessmentId: string) => `${userId}/${assessmentId}.pdf`;
+
+// R2 delete accepts at most 1000 keys per call.
+const R2_MAX_DELETE_KEYS = 1000;
+
+async function deleteR2Keys(bucket: R2Bucket, keys: string[]): Promise<void> {
+  for (let i = 0; i < keys.length; i += R2_MAX_DELETE_KEYS) {
+    await bucket.delete(keys.slice(i, i + R2_MAX_DELETE_KEYS));
+  }
+}
+
 // Deletes every object under `prefix`, page by page (R2 list returns at most 1000 keys).
-async function deleteR2Prefix(bucket: R2Bucket, prefix: string): Promise<number> {
-  let deleted = 0;
+async function deleteR2Prefix(bucket: R2Bucket, prefix: string): Promise<void> {
   let cursor: string | undefined;
   do {
     const page = await bucket.list({ prefix, cursor });
     const keys = page.objects.map((o) => o.key);
-    if (keys.length > 0) {
-      await bucket.delete(keys);
-      deleted += keys.length;
-    }
+    if (keys.length > 0) await bucket.delete(keys);
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
-  return deleted;
 }
 
 function redirect(location: string, ...cookies: string[]): Response {
@@ -323,8 +336,9 @@ export function createApp(deps: { now?: () => Date; random?: (n: number) => Uint
     const owned = await DB.prepare('SELECT id FROM assessments WHERE id = ? AND user_id = ?').bind(assessmentId, userId).first();
     if (owned === null) return c.json({ error: 'Not found' }, 404);
 
+    // R2 first: if it fails the row stays, so the user can retry and the PDF is never left without its row.
+    await c.env.REPORTS_BUCKET.delete([reportKey(assessmentId), legacyReportKey(userId, assessmentId)]);
     await DB.prepare('DELETE FROM assessments WHERE id = ? AND user_id = ?').bind(assessmentId, userId).run();
-    await c.env.REPORTS_BUCKET.delete(`${userId}/${assessmentId}.pdf`);
     return c.json({ success: true });
   });
 
@@ -336,12 +350,16 @@ export function createApp(deps: { now?: () => Date; random?: (n: number) => Uint
 
     // Sessions go first, so a request that arrives during the delete cannot write the data back.
     await sessions(DB).removeAllFor(userId);
-    const pdfsDeleted = await deleteR2Prefix(c.env.REPORTS_BUCKET, `${userId}/`);
+    // PDF keys come from the assessment rows, so they are read before the rows are deleted. The legacy
+    // prefix sweep also catches older PDFs whose row is already gone.
+    const { results } = await DB.prepare('SELECT id FROM assessments WHERE user_id = ?').bind(userId).all<{ id: string }>();
+    await deleteR2Keys(c.env.REPORTS_BUCKET, (results ?? []).map((r) => reportKey(r.id)));
+    await deleteR2Prefix(c.env.REPORTS_BUCKET, `${userId}/`);
     await DB.prepare('DELETE FROM assessments WHERE user_id = ?').bind(userId).run();
     await DB.prepare('DELETE FROM users WHERE id = ?').bind(userId).run();
 
     c.header('set-cookie', CLEAR_SESSION_COOKIE);
-    return c.json({ success: true, pdfsDeleted });
+    return c.json({ success: true });
   });
 
   app.post('/api/upload-pdf', async (c) => {
@@ -361,9 +379,11 @@ export function createApp(deps: { now?: () => Date; random?: (n: number) => Uint
     const owned = await c.env.DB.prepare('SELECT id FROM assessments WHERE id = ? AND user_id = ?').bind(assessmentId, userId).first();
     if (owned === null) return c.json({ error: 'Not found' }, 404);
 
-    await c.env.REPORTS_BUCKET.put(`${userId}/${assessmentId}.pdf`, bytes, {
+    await c.env.REPORTS_BUCKET.put(reportKey(assessmentId), bytes, {
       httpMetadata: { contentType: 'application/pdf' },
     });
+    // A re-upload replaces an older copy stored under the email-prefixed layout.
+    await c.env.REPORTS_BUCKET.delete(legacyReportKey(userId, assessmentId));
     return c.json({ success: true });
   });
 
