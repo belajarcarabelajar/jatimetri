@@ -6,7 +6,7 @@
       "name": "jatimetri",
       "dependencies": {
         "@fontsource/outfit": "^5.3.1",
-        "@fontsource/plus-jakarta-sans": "^5.3.1",
+        "@fontsource/plus-jakarta-sans": "^6.0.1",
         "@radix-ui/react-progress": "^1.2.5",
         "@radix-ui/react-slider": "^1.7.1",
         "@radix-ui/react-slot": "^1.5.4",
@@ -195,7 +195,7 @@
 
     "@fontsource/outfit": ["@fontsource/outfit@5.3.1", "", {}, "sha512-lawNhYEgHNDe6Bm99TPkCOa/rzVN19NAbU5NlM4wo04xpNBI1tguR2kdlRR0v8AldQbgBPyZN5Z9DequdfbVxA=="],
 
-    "@fontsource/plus-jakarta-sans": ["@fontsource/plus-jakarta-sans@5.3.1", "", {}, "sha512-69CJHuzGRXTqjLASkPMomwWcv/DBC34jMnQulLyag+2hjfFtcCg8MwRcCgquIVRPx99AZq3rqvKBDOu8a/WCaQ=="],
+    "@fontsource/plus-jakarta-sans": ["@fontsource/plus-jakarta-sans@6.0.1", "", {}, "sha512-5WpvXffgxOGpCABCNPmfnyklT2OKEL2B96RSKI1KolorXLmHeWwh8xHvciPBLwvNY8LEjdHf1jq8sbGam3zCpQ=="],
 
     "@humanfs/core": ["@humanfs/core@0.19.2", "", { "dependencies": { "@humanfs/types": "^0.15.0" } }, "sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA=="],
 
